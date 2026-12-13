@@ -55,7 +55,7 @@ Open `http://127.0.0.1:5173`, and press `Ctrl+C` in the terminal to stop both se
 
 Select **Fixed time** or open `http://127.0.0.1:5173/fixed-time` to use the same two-lane crossing on a repeating 76-second schedule. The control desk counts down each phase. Vehicle green lasts 45 seconds and pedestrian green lasts 20 seconds, regardless of traffic demand. The cycle also includes 3 seconds of vehicle yellow, a 1-second all-red buffer before walk, 6 seconds of pedestrian clearance, and a 1-second all-red buffer before vehicle green. Each mode has its own queues, sensor controls, and reset.
 
-Switching modes starts the selected simulation with a fresh vehicle-green countdown, a pedestrian stop signal, and an empty intersection.
+Switching modes resets the selected simulation to vehicle green, a pedestrian stop signal, and an empty intersection. During the first adaptive green phase after a reset, the countdown stays at zero and the green target stays at `MIN_GREEN` regardless of the vehicle queue.
 
 ## 🏗️ Architecture
 

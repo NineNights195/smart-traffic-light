@@ -48,6 +48,7 @@ class StateMachine:
         self.person_detect_started_at: float | None = None
         self.no_person_started_at: float | None = None
         self.ped_walk_waiting_for_vehicle = False
+        self.in_adaptive_reset_green = False
         self.transition_reason = "Controller initialized with vehicle green"
 
     def reset(self, *, now: float) -> None:
@@ -57,6 +58,7 @@ class StateMachine:
         self.person_detect_started_at = None
         self.no_person_started_at = None
         self.ped_walk_waiting_for_vehicle = False
+        self.in_adaptive_reset_green = not self.config.fixed_time
         self.transition_reason = "Simulation reset"
 
     def calculate_target_green(self, *, total_vehicle_queue: int) -> float:
@@ -97,15 +99,16 @@ class StateMachine:
 
         elif self.phase is Phase.VEHICLE_GREEN:
             elapsed = now - self.phase_started_at
-            queue_clearance_target = min(
-                self.config.max_green,
-                elapsed
-                + snapshot.total_vehicle_queue * self.config.time_per_vehicle,
-            )
-            self.target_green_duration = max(
-                self.target_green_duration,
-                queue_clearance_target,
-            )
+            if not self.in_adaptive_reset_green:
+                queue_clearance_target = min(
+                    self.config.max_green,
+                    elapsed
+                    + snapshot.total_vehicle_queue * self.config.time_per_vehicle,
+                )
+                self.target_green_duration = max(
+                    self.target_green_duration,
+                    queue_clearance_target,
+                )
 
             if snapshot.people_waiting_zone > 0:
                 if self.person_detect_started_at is None:
@@ -114,9 +117,7 @@ class StateMachine:
                     now - self.person_detect_started_at
                     >= self.config.person_confirm
                 )
-                green_window_complete = (
-                    now - self.phase_started_at >= self.target_green_duration
-                )
+                green_window_complete = elapsed >= self.target_green_duration
                 if confirmed and green_window_complete:
                     self._transition(
                         to=Phase.VEHICLE_YELLOW,
@@ -257,6 +258,7 @@ class StateMachine:
         self.person_detect_started_at = None
         self.no_person_started_at = None
         self.ped_walk_waiting_for_vehicle = False
+        self.in_adaptive_reset_green = False
         self.transition_reason = reason
         if to is Phase.VEHICLE_GREEN:
             vehicle_count = 0 if snapshot is None else snapshot.total_vehicle_queue
@@ -288,6 +290,8 @@ class StateMachine:
         }
 
     def _time_remaining(self, *, elapsed: float) -> float | None:
+        if self.in_adaptive_reset_green:
+            return 0.0
         duration = self._phase_durations().get(self.phase)
         if duration is None:
             return None

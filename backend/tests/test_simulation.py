@@ -65,11 +65,45 @@ def test_reset_restores_controller_and_all_simulation_counts() -> None:
     reset = simulation.reset()
 
     assert reset["phase"] == Phase.VEHICLE_GREEN.value
+    assert reset["time_remaining"] == 0
     assert reset["vehicle_queue_by_lane"] == {"1": 0, "2": 0}
     assert reset["people_waiting_zone"] == 0
     assert reset["people_on_crosswalk"] == 0
     assert reset["sensor_available"] is True
     assert reset["sensor_status"] == "OK"
+
+    clock.advance(1)
+    assert simulation.state()["time_remaining"] == 0
+
+    added = simulation.add_vehicles(lane=1, count=10)
+    assert added["time_remaining"] == 0
+    assert added["target_green_duration"] == simulation.config.min_green
+
+    clock.advance(1)
+    moved = simulation.state()
+    assert moved["time_remaining"] == 0
+    assert moved["total_vehicle_queue"] == 9
+
+
+def test_pedestrian_added_immediately_after_reset_keeps_green_countdown_at_zero() -> None:
+    clock = FakeClock()
+    simulation = SimulationService(clock=clock)
+    simulation.reset()
+
+    added = simulation.add_pedestrians(zone="waiting_left", count=1)
+    assert added["people_waiting_zone"] == 1
+    assert added["phase"] == Phase.VEHICLE_GREEN.value
+    assert added["time_remaining"] == 0
+
+    clock.advance(1.5)
+    confirmed = simulation.state()
+    assert confirmed["phase"] == Phase.VEHICLE_GREEN.value
+    assert confirmed["time_remaining"] == 0
+
+    clock.advance(3.5)
+    yellow = simulation.state()
+    assert yellow["phase"] == Phase.VEHICLE_YELLOW.value
+    assert yellow["time_remaining"] == 3
 
 
 def test_state_exposes_the_active_simulation_configuration() -> None:
