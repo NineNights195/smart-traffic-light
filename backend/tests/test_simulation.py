@@ -1,5 +1,7 @@
-from app.config import TrafficConfig
-from app.models import Phase
+import pytest
+
+from app.config import DEFAULT_CONFIG, FIXED_TIME_CONFIG, TrafficConfig
+from app.models import Phase, SignalTarget
 from app.simulation import SimulationService
 
 
@@ -165,3 +167,71 @@ def test_pedestrians_added_during_walk_wait_before_entering_crosswalk() -> None:
     assert still_waiting["people_on_crosswalk"] == 2
     assert joined_crosswalk["people_waiting_zone"] == 0
     assert joined_crosswalk["people_on_crosswalk"] == 3
+
+
+@pytest.mark.parametrize("config", [DEFAULT_CONFIG, FIXED_TIME_CONFIG])
+def test_manual_signal_switches_restart_timers_and_preserve_queues(
+    config: TrafficConfig,
+) -> None:
+    clock = FakeClock()
+    simulation = SimulationService(config=config, clock=clock)
+    simulation.add_vehicles(lane=1, count=2)
+    simulation.add_pedestrians(zone="waiting_left", count=1)
+    clock.advance(2)
+
+    yellow = simulation.switch_signals(target=SignalTarget.PEDESTRIAN)
+    assert yellow["vehicle_light"] == "FLASHING_YELLOW"
+    assert yellow["pedestrian_signal"] == "DONT_WALK"
+    assert yellow["phase_elapsed"] == 0
+    assert yellow["time_remaining"] == 3
+    assert yellow["flash_on"] is True
+
+    clock.advance(0.5)
+    repeated = simulation.switch_signals(target=SignalTarget.PEDESTRIAN)
+    assert repeated["time_remaining"] == 2.5
+    assert repeated["flash_on"] is False
+
+    clock.advance(2.5)
+    assert simulation.state()["phase"] == Phase.ALL_RED_TO_PED.value
+    clock.advance(1)
+    walk = simulation.state()
+    assert walk["vehicle_light"] == "RED"
+    assert walk["pedestrian_signal"] == "WALK"
+    assert walk["people_on_crosswalk"] == 1
+
+    clearance = simulation.switch_signals(target=SignalTarget.VEHICLE)
+    assert clearance["vehicle_light"] == "RED"
+    assert clearance["pedestrian_signal"] == "FLASHING_DONT_WALK"
+    assert clearance["phase_elapsed"] == 0
+    assert clearance["time_remaining"] == 6
+
+    clock.advance(5.5)
+    crossing = simulation.state()
+    assert crossing["people_on_crosswalk"] == 1
+    assert crossing["total_vehicle_queue"] == 2
+    clock.advance(0.5)
+    assert simulation.state()["phase"] == Phase.ALL_RED_TO_VEHICLE.value
+
+    clock.advance(1)
+    green = simulation.state()
+    assert green["vehicle_light"] == "GREEN"
+    assert green["pedestrian_signal"] == "DONT_WALK"
+    assert green["people_on_crosswalk"] == 0
+    assert green["total_vehicle_queue"] == 2
+    clock.advance(1)
+    assert simulation.state()["total_vehicle_queue"] == 1
+
+
+def test_missed_poll_does_not_release_vehicles_for_occupied_time() -> None:
+    clock = FakeClock()
+    simulation = SimulationService(config=FIXED_TIME_CONFIG, clock=clock)
+    simulation.add_vehicles(lane=1, count=3)
+    simulation.sensor.crosswalk_completion_times.append(5)
+
+    clock.advance(5.5)
+    clear = simulation.state()
+
+    assert clear["people_on_crosswalk"] == 0
+    assert clear["total_vehicle_queue"] == 3
+    clock.advance(0.5)
+    assert simulation.state()["total_vehicle_queue"] == 2

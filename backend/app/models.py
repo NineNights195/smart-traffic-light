@@ -8,11 +8,18 @@ from typing import Mapping
 class Phase(str, Enum):
     VEHICLE_GREEN = "VEHICLE_GREEN"
     VEHICLE_YELLOW = "VEHICLE_YELLOW"
+    VEHICLE_FLASHING_YELLOW = "VEHICLE_FLASHING_YELLOW"
     ALL_RED_TO_PED = "ALL_RED_TO_PED"
     PED_WALK = "PED_WALK"
     PED_CLEARANCE = "PED_CLEARANCE"
+    CROSSWALK_OCCUPIED = "CROSSWALK_OCCUPIED"
     ALL_RED_TO_VEHICLE = "ALL_RED_TO_VEHICLE"
     SENSOR_FAULT = "SENSOR_FAULT"
+
+
+class SignalTarget(str, Enum):
+    PEDESTRIAN = "pedestrian"
+    VEHICLE = "vehicle"
 
 
 class VehicleLight(str, Enum):

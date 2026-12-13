@@ -80,20 +80,26 @@ function SimulationPage({ fixedTime, resetOnEntry, onNavigate }: SimulationPageP
   const [pending, setPending] = useState(false)
   const [connectionAttempt, setConnectionAttempt] = useState(0)
   const needsReset = useRef(resetOnEntry)
+  const actionRevision = useRef(0)
 
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     const poll = async () => {
+      const revision = actionRevision.current
       try {
         const nextState = needsReset.current ? await api.reset(signal) : await api.state(signal)
         if (signal.aborted) return
         needsReset.current = false
-        setState(nextState)
-        setError(null)
+        if (revision === actionRevision.current) {
+          setState(nextState)
+          setError(null)
+        }
       } catch (caught) {
         if (signal.aborted) return
-        setError(caught instanceof Error ? caught.message : 'Backend unavailable')
+        if (revision === actionRevision.current) {
+          setError(caught instanceof Error ? caught.message : 'Backend unavailable')
+        }
       }
       timeout = window.setTimeout(() => void poll(), POLL_INTERVAL_MS)
     }
@@ -113,6 +119,7 @@ function SimulationPage({ fixedTime, resetOnEntry, onNavigate }: SimulationPageP
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Action failed')
     } finally {
+      actionRevision.current += 1
       setPending(false)
     }
   }
@@ -160,9 +167,11 @@ function SimulationPage({ fixedTime, resetOnEntry, onNavigate }: SimulationPageP
         <Intersection state={state} />
 
         <ControlPanel
+          phase={state.phase}
           timeRemaining={state.time_remaining}
           sensorAvailable={state.sensor_available}
           pending={pending}
+          onSwitchSignals={(target) => void runAction(() => api.switchSignals(target))}
           onAddVehicle={(lane) => void runAction(() => api.addVehicles(lane))}
           onAddPedestrian={() => void runAction(() => api.addPedestrians())}
           onSensorChange={(available) => void runAction(() => api.setSensor(available))}

@@ -2,6 +2,7 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from .config import FIXED_TIME_CONFIG
+from .models import SignalTarget
 from .simulation import SimulationService
 
 
@@ -17,6 +18,10 @@ class PedestrianRequest(BaseModel):
 
 class SensorRequest(BaseModel):
     available: bool
+
+
+class SignalSwitchRequest(BaseModel):
+    target: SignalTarget
 
 
 app = FastAPI(
@@ -54,6 +59,10 @@ def simulation_router(service: SimulationService) -> APIRouter:
     @router.post("/simulation/sensor")
     def set_sensor(request: SensorRequest) -> dict[str, object]:
         return service.set_sensor_available(available=request.available)
+
+    @router.post("/simulation/signals")
+    def switch_signals(request: SignalSwitchRequest) -> dict[str, object]:
+        return service.switch_signals(target=request.target)
 
     @router.post("/simulation/reset")
     def reset_simulation() -> dict[str, object]:

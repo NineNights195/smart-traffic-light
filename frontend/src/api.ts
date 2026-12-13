@@ -1,4 +1,4 @@
-import type { SimulationState } from './types'
+import type { SignalTarget, SimulationState } from './types'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -30,6 +30,11 @@ function createSimulationApi(basePath: string) {
       request<SimulationState>(`${basePath}/simulation/sensor`, {
         method: 'POST',
         body: JSON.stringify({ available }),
+      }),
+    switchSignals: (target: SignalTarget) =>
+      request<SimulationState>(`${basePath}/simulation/signals`, {
+        method: 'POST',
+        body: JSON.stringify({ target }),
       }),
     reset: (signal?: AbortSignal) =>
       request<SimulationState>(`${basePath}/simulation/reset`, { method: 'POST', signal }),

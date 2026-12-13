@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatSeconds } from '../formatSeconds'
+import type { Phase, SignalTarget } from '../types'
 import { SectionHeading } from './SectionHeading'
 
 interface ControlGroupProps {
@@ -29,15 +30,17 @@ interface ControlButtonProps {
 function ControlButton({ label, detail, icon, className, disabled, onClick }: ControlButtonProps) {
   return (
     <button disabled={disabled} type="button" className={className} onClick={onClick}>
-      <span>{label}</span><b>{detail}</b><i>{icon}</i>
+      <span>{label}</span><b>{detail}</b><i aria-hidden="true">{icon}</i>
     </button>
   )
 }
 
 interface ControlPanelProps {
+  phase: Phase
   timeRemaining: number | null
   sensorAvailable: boolean
   pending: boolean
+  onSwitchSignals: (target: SignalTarget) => void
   onAddVehicle: (lane: 1 | 2) => void
   onAddPedestrian: () => void
   onSensorChange: (available: boolean) => void
@@ -45,14 +48,18 @@ interface ControlPanelProps {
 }
 
 export function ControlPanel({
+  phase,
   timeRemaining,
   sensorAvailable,
   pending,
+  onSwitchSignals,
   onAddVehicle,
   onAddPedestrian,
   onSensorChange,
   onReset,
 }: ControlPanelProps) {
+  const canSwitchToPedestrians = phase === 'VEHICLE_GREEN' || phase === 'VEHICLE_YELLOW'
+
   return (
     <aside className="control-panel">
       <SectionHeading className="panel-heading" eyebrow="Simulation input" title="Control desk">
@@ -60,6 +67,24 @@ export function ControlPanel({
           {formatSeconds(timeRemaining)}
         </span>
       </SectionHeading>
+
+      <ControlGroup label="Instant signal switch">
+        <ControlButton
+          label="Flash vehicle yellow"
+          detail="Switch to pedestrian Walk"
+          icon="→"
+          className="ped-button"
+          disabled={pending || !canSwitchToPedestrians}
+          onClick={() => onSwitchSignals('pedestrian')}
+        />
+        <ControlButton
+          label="Flash pedestrian Don’t Walk"
+          detail="Switch to vehicle green"
+          icon="→"
+          disabled={pending || phase !== 'PED_WALK'}
+          onClick={() => onSwitchSignals('vehicle')}
+        />
+      </ControlGroup>
 
       <ControlGroup label="Vehicle queues">
         {([1, 2] as const).map((lane) => (

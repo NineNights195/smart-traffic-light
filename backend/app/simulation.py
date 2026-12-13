@@ -6,7 +6,7 @@ from threading import RLock
 from typing import Callable, Protocol
 
 from .config import DEFAULT_CONFIG, TrafficConfig
-from .models import Phase, SensorSnapshot
+from .models import Phase, SensorSnapshot, SignalTarget
 from .state_machine import StateMachine
 
 
@@ -97,6 +97,14 @@ class SimulationService:
             self.sensor.sensor_available = available
             return self._advance(now=self.clock())
 
+    def switch_signals(self, *, target: SignalTarget) -> dict[str, object]:
+        with self._lock:
+            now = self.clock()
+            self.controller.switch_signals(
+                target=target, snapshot=self.sensor.snapshot(now=now), now=now
+            )
+            return self._advance(now=now)
+
     def reset(self) -> dict[str, object]:
         with self._lock:
             now = self.clock()
@@ -106,13 +114,15 @@ class SimulationService:
             return self._advance(now=now)
 
     def _advance(self, *, now: float) -> dict[str, object]:
-        snapshot = self.sensor.snapshot(now=now)
-        controller_state = self.controller.update(snapshot=snapshot, now=now)
-
         movement_frozen = (
-            controller_state.phase is Phase.SENSOR_FAULT
+            not self.sensor.sensor_available
             and self.config.freeze_movement_on_sensor_fault
         )
+        if not movement_frozen:
+            self._finish_pedestrian_crossings(now=now)
+
+        snapshot = self.sensor.snapshot(now=now)
+        controller_state = self.controller.update(snapshot=snapshot, now=now)
         if not movement_frozen:
             self._advance_vehicles(now=now, phase=controller_state.phase)
             self._advance_pedestrians(now=now, phase=controller_state.phase)
@@ -124,15 +134,12 @@ class SimulationService:
         return self._serialize(controller_state=controller_state, snapshot=snapshot)
 
     def _advance_vehicles(self, *, now: float, phase: Phase) -> None:
-        if phase is not Phase.VEHICLE_GREEN:
+        if phase is not Phase.VEHICLE_GREEN or self.sensor.crosswalk_completion_times:
             self.last_vehicle_release_at = now
             return
-        if self.config.fixed_time:
-            # A poll can skip over earlier phases. Only discharge vehicles
-            # using time from the current green interval.
-            self.last_vehicle_release_at = max(
-                self.last_vehicle_release_at, self.controller.phase_started_at
-            )
+        self.last_vehicle_release_at = max(
+            self.last_vehicle_release_at, self.controller.phase_started_at
+        )
         intervals = int(
             (now - self.last_vehicle_release_at)
             / self.config.time_per_vehicle
@@ -154,12 +161,20 @@ class SimulationService:
             intervals * self.config.time_per_vehicle
         )
 
+    def _finish_pedestrian_crossings(self, *, now: float) -> None:
+        still_crossing = []
+        for completion in self.sensor.crosswalk_completion_times:
+            if completion > now:
+                still_crossing.append(completion)
+            else:
+                # A delayed poll must not credit vehicle discharge time while
+                # a pedestrian was still crossing.
+                self.last_vehicle_release_at = max(
+                    self.last_vehicle_release_at, completion
+                )
+        self.sensor.crosswalk_completion_times = still_crossing
+
     def _advance_pedestrians(self, *, now: float, phase: Phase) -> None:
-        self.sensor.crosswalk_completion_times = [
-            completion
-            for completion in self.sensor.crosswalk_completion_times
-            if completion > now
-        ]
         if phase is not Phase.PED_WALK:
             return
 

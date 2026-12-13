@@ -6,6 +6,7 @@ from .models import (
     PedestrianSignal,
     Phase,
     SensorSnapshot,
+    SignalTarget,
     VehicleLight,
 )
 
@@ -16,6 +17,9 @@ TIMED_TRANSITIONS = {
     ),
     Phase.VEHICLE_YELLOW: (
         Phase.ALL_RED_TO_PED, "Vehicle yellow interval completed",
+    ),
+    Phase.VEHICLE_FLASHING_YELLOW: (
+        Phase.ALL_RED_TO_PED, "Flashing vehicle yellow interval completed",
     ),
     Phase.ALL_RED_TO_PED: (
         Phase.PED_WALK, "All-red pedestrian buffer completed",
@@ -67,6 +71,31 @@ class StateMachine:
         requested = total_vehicle_queue * self.config.time_per_vehicle
         return min(self.config.max_green, max(self.config.min_green, requested))
 
+    def switch_signals(
+        self,
+        *,
+        target: SignalTarget,
+        snapshot: SensorSnapshot | None,
+        now: float,
+    ) -> None:
+        if self._sensor_error(snapshot=snapshot, now=now) is not None:
+            return
+
+        if target is SignalTarget.PEDESTRIAN and self.phase in {
+            Phase.VEHICLE_GREEN, Phase.VEHICLE_YELLOW,
+        }:
+            self._transition(
+                to=Phase.VEHICLE_FLASHING_YELLOW,
+                now=now,
+                reason="Manual switch requested pedestrian walk",
+            )
+        elif target is SignalTarget.VEHICLE and self.phase is Phase.PED_WALK:
+            self._transition(
+                to=Phase.PED_CLEARANCE,
+                now=now,
+                reason="Manual switch requested vehicle green",
+            )
+
     def update(
         self,
         *,
@@ -86,15 +115,25 @@ class StateMachine:
             return self.current_state(snapshot=snapshot, now=now)
 
         assert snapshot is not None
-        if self.phase is Phase.SENSOR_FAULT:
+        if snapshot.people_on_crosswalk > 0 and self.phase in {
+            Phase.VEHICLE_GREEN, Phase.ALL_RED_TO_VEHICLE, Phase.SENSOR_FAULT,
+        }:
+            self._hold_for_crosswalk(now=now)
+        elif self.phase is Phase.SENSOR_FAULT:
             self._transition(
                 to=Phase.ALL_RED_TO_VEHICLE,
                 now=now,
                 reason="Sensor recovered; enforcing all-red safety buffer",
             )
-            return self.current_state(snapshot=snapshot, now=now)
+        elif self.phase is Phase.CROSSWALK_OCCUPIED:
+            if snapshot.people_on_crosswalk == 0:
+                self._transition(
+                    to=Phase.ALL_RED_TO_VEHICLE,
+                    now=now,
+                    reason="Crosswalk clear; enforcing all-red safety buffer",
+                )
 
-        if self.config.fixed_time:
+        elif self.config.fixed_time:
             self._advance_fixed_cycle(snapshot=snapshot, now=now)
 
         elif self.phase is Phase.VEHICLE_GREEN:
@@ -186,18 +225,35 @@ class StateMachine:
 
     def _advance_fixed_cycle(self, *, snapshot: SensorSnapshot, now: float) -> None:
         durations = self._phase_durations()
-        cycle_duration = sum(durations.values())
+        cycle_duration = sum(
+            duration for phase, duration in durations.items()
+            if phase is not Phase.VEHICLE_FLASHING_YELLOW
+        )
         while (phase_end := self.phase_started_at + durations[self.phase]) <= now:
             # Anchor the next phase at the deadline so polling delays cannot
             # extend the signal or accumulate across cycles.
             self._finish_timed_phase(snapshot=snapshot, now=phase_end)
+            if self.phase is Phase.CROSSWALK_OCCUPIED:
+                return
             if self.phase is Phase.VEHICLE_GREEN:
                 complete_cycles = (now - self.phase_started_at) // cycle_duration
                 self.phase_started_at += complete_cycles * cycle_duration
 
     def _finish_timed_phase(self, *, snapshot: SensorSnapshot, now: float) -> None:
         next_phase, reason = TIMED_TRANSITIONS[self.phase]
-        self._transition(to=next_phase, now=now, reason=reason, snapshot=snapshot)
+        if snapshot.people_on_crosswalk > 0 and next_phase in {
+            Phase.ALL_RED_TO_VEHICLE, Phase.VEHICLE_GREEN,
+        }:
+            self._hold_for_crosswalk(now=now)
+        else:
+            self._transition(to=next_phase, now=now, reason=reason, snapshot=snapshot)
+
+    def _hold_for_crosswalk(self, *, now: float) -> None:
+        self._transition(
+            to=Phase.CROSSWALK_OCCUPIED,
+            now=now,
+            reason="Holding vehicle red until the crosswalk is clear",
+        )
 
     def current_state(
         self,
@@ -212,7 +268,10 @@ class StateMachine:
         sensor_error = self._sensor_error(snapshot=snapshot, now=now)
         vehicle_light, pedestrian_signal = self._signals()
         flash_on = (
-            self.phase in {Phase.PED_CLEARANCE, Phase.SENSOR_FAULT}
+            self.phase in {
+                Phase.VEHICLE_FLASHING_YELLOW, Phase.PED_CLEARANCE,
+                Phase.CROSSWALK_OCCUPIED, Phase.SENSOR_FAULT,
+            }
             and int(elapsed / self.config.flash_interval) % 2 == 0
         )
         return ControllerState(
@@ -273,9 +332,11 @@ class StateMachine:
             return VehicleLight.GREEN, PedestrianSignal.DONT_WALK
         if self.phase is Phase.VEHICLE_YELLOW:
             return VehicleLight.YELLOW, PedestrianSignal.DONT_WALK
+        if self.phase is Phase.VEHICLE_FLASHING_YELLOW:
+            return VehicleLight.FLASHING_YELLOW, PedestrianSignal.DONT_WALK
         if self.phase is Phase.PED_WALK:
             return VehicleLight.RED, PedestrianSignal.WALK
-        if self.phase is Phase.PED_CLEARANCE:
+        if self.phase in {Phase.PED_CLEARANCE, Phase.CROSSWALK_OCCUPIED}:
             return VehicleLight.RED, PedestrianSignal.FLASHING_DONT_WALK
         return VehicleLight.RED, PedestrianSignal.DONT_WALK
 
@@ -283,6 +344,7 @@ class StateMachine:
         return {
             Phase.VEHICLE_GREEN: self.target_green_duration,
             Phase.VEHICLE_YELLOW: self.config.yellow_duration,
+            Phase.VEHICLE_FLASHING_YELLOW: self.config.yellow_duration,
             Phase.ALL_RED_TO_PED: self.config.all_red_to_ped_duration,
             Phase.PED_WALK: self.config.max_ped_walk,
             Phase.PED_CLEARANCE: self.config.pedestrian_clearance_duration,

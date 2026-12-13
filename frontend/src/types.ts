@@ -1,12 +1,15 @@
 export type Phase =
   | 'VEHICLE_GREEN'
   | 'VEHICLE_YELLOW'
+  | 'VEHICLE_FLASHING_YELLOW'
   | 'ALL_RED_TO_PED'
   | 'PED_WALK'
   | 'PED_CLEARANCE'
+  | 'CROSSWALK_OCCUPIED'
   | 'ALL_RED_TO_VEHICLE'
   | 'SENSOR_FAULT'
 
+export type SignalTarget = 'pedestrian' | 'vehicle'
 export type VehicleLight = 'RED' | 'YELLOW' | 'GREEN' | 'FLASHING_YELLOW'
 export type PedestrianSignal =
   | 'OFF'

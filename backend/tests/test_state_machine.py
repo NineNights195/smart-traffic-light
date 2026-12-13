@@ -2,12 +2,13 @@ from dataclasses import replace
 
 import pytest
 
-from app.config import FIXED_TIME_CONFIG, TrafficConfig
+from app.config import DEFAULT_CONFIG, FIXED_TIME_CONFIG, TrafficConfig
 from app.models import (
     ControllerState,
     PedestrianSignal,
     Phase,
     SensorSnapshot,
+    SignalTarget,
     VehicleLight,
 )
 from app.state_machine import StateMachine
@@ -393,3 +394,53 @@ def test_fixed_cycle_keeps_its_deadlines_across_missed_polls() -> None:
     assert state.pedestrian_signal is PedestrianSignal.WALK
     assert state.phase_elapsed == 2.5
     assert state.time_remaining == 17.5
+
+
+@pytest.mark.parametrize("config", [DEFAULT_CONFIG, FIXED_TIME_CONFIG])
+def test_occupied_crosswalk_outlasts_clearance_and_requires_a_clear_buffer(
+    config: TrafficConfig,
+) -> None:
+    machine = StateMachine(now=0, config=config)
+    walk_start = 49 if config.fixed_time else 9
+    if config.fixed_time:
+        machine.update(snapshot=snapshot(now=walk_start), now=walk_start)
+    else:
+        enter_ped_walk(machine)
+
+    # Skip more than a full cycle while a pedestrian stays in the crosswalk.
+    clearance_start = walk_start + config.max_ped_walk
+    machine.update(
+        snapshot=snapshot(now=clearance_start, crossing=1, lane_1=1),
+        now=clearance_start,
+    )
+    occupied = machine.update(snapshot=snapshot(now=200, crossing=1), now=200)
+    assert occupied.phase is Phase.CROSSWALK_OCCUPIED
+    assert occupied.vehicle_light is VehicleLight.RED
+    assert occupied.pedestrian_signal is PedestrianSignal.FLASHING_DONT_WALK
+
+    cleared = machine.update(snapshot=snapshot(now=201), now=201)
+    assert cleared.phase is Phase.ALL_RED_TO_VEHICLE
+    assert cleared.time_remaining == 1
+    reoccupied = machine.update(snapshot=snapshot(now=202, crossing=1), now=202)
+    assert reoccupied.vehicle_light is VehicleLight.RED
+
+    buffering = machine.update(snapshot=snapshot(now=203), now=203)
+    green = machine.update(snapshot=snapshot(now=204), now=204)
+    assert buffering.vehicle_light is VehicleLight.RED
+    assert green.vehicle_light is VehicleLight.GREEN
+
+
+def test_sensor_fault_takes_priority_and_recovery_holds_for_pedestrians() -> None:
+    machine = StateMachine(now=0)
+    occupied = machine.update(snapshot=snapshot(now=0, crossing=1), now=0)
+    assert occupied.phase is Phase.CROSSWALK_OCCUPIED
+    assert occupied.vehicle_light is VehicleLight.RED
+
+    unavailable = snapshot(now=1, crossing=1, available=False)
+    machine.update(snapshot=unavailable, now=1)
+    machine.switch_signals(target=SignalTarget.VEHICLE, snapshot=unavailable, now=2)
+    assert machine.phase is Phase.SENSOR_FAULT
+
+    recovered = machine.update(snapshot=snapshot(now=3, crossing=1), now=3)
+    assert recovered.phase is Phase.CROSSWALK_OCCUPIED
+    assert recovered.vehicle_light is VehicleLight.RED

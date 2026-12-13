@@ -14,7 +14,7 @@ Compared with a basic fixed-time signal or simple simulation, this project:
 
 ![](assets/adaptive-vehicle-demand.gif)
 
-- **Prioritizes pedestrian safety & efficiency** by tracking waiting zones and crosswalk occupancy—truncating clearance early once pedestrians clear to minimize vehicle delay.
+- **Prioritizes pedestrian safety** by tracking waiting zones and holding vehicle red while the crosswalk is occupied.
 
 ![](assets/prioritizes-pedestrian.gif)
 
@@ -28,7 +28,7 @@ Compared with a basic fixed-time signal or simple simulation, this project:
 
 ## ✨ What the simulation demonstrates
 
-- Two independent vehicle queues that discharge while the vehicle signal is green.
+- Two independent vehicle queues that discharge while the vehicle signal is green and the crosswalk is empty.
 - A waiting zone that is the only source of pedestrian requests.
 - A crosswalk zone that prevents an early end to the walk phase.
 - Confirmed presence/absence timers that reject a single noisy detection frame.
@@ -56,6 +56,8 @@ Open `http://127.0.0.1:5173`, and press `Ctrl+C` in the terminal to stop both se
 Select **Fixed time** or open `http://127.0.0.1:5173/fixed-time` to use the same two-lane crossing on a repeating 76-second schedule. The control desk counts down each phase. Vehicle green lasts 45 seconds and pedestrian green lasts 20 seconds, regardless of traffic demand. The cycle also includes 3 seconds of vehicle yellow, a 1-second all-red buffer before walk, 6 seconds of pedestrian clearance, and a 1-second all-red buffer before vehicle green. Each mode has its own queues, sensor controls, and reset.
 
 Switching modes resets the selected simulation to vehicle green, a pedestrian stop signal, and an empty intersection. During the first adaptive green phase after a reset, the countdown stays at zero and the green target stays at `MIN_GREEN` regardless of the vehicle queue.
+
+The **Instant signal switch** controls work in both modes. **Switch to pedestrian Walk** starts a fresh flashing-yellow interval, then runs the all-red buffer before showing Walk. **Switch to vehicle green** starts a fresh flashing Don’t Walk interval. Vehicles stay stopped until the crosswalk is empty and the all-red buffer completes. Both controls preserve queued vehicles and pedestrians.
 
 ## 🏗️ Architecture
 
@@ -85,21 +87,32 @@ The `SensorAdapter` protocol keeps simulated sensor inputs separate from control
 stateDiagram-v2
     [*] --> VEHICLE_GREEN
     VEHICLE_GREEN --> VEHICLE_YELLOW: confirmed waiting-zone request and active green target elapsed
+    VEHICLE_GREEN --> VEHICLE_FLASHING_YELLOW: manual switch to pedestrians
+    VEHICLE_YELLOW --> VEHICLE_FLASHING_YELLOW: manual switch to pedestrians
+    VEHICLE_FLASHING_YELLOW --> ALL_RED_TO_PED: YELLOW_DURATION
     VEHICLE_YELLOW --> ALL_RED_TO_PED: YELLOW_DURATION
     ALL_RED_TO_PED --> PED_WALK: all-red buffer complete
     PED_WALK --> PED_CLEARANCE: confirmed clear zones after minimum walk or MAX_PED_WALK when vehicle demand exists
-    PED_CLEARANCE --> ALL_RED_TO_VEHICLE: distance-based clearance complete
-    ALL_RED_TO_VEHICLE --> VEHICLE_GREEN: all-red buffer complete
+    PED_WALK --> PED_CLEARANCE: manual switch to vehicles
+    PED_CLEARANCE --> ALL_RED_TO_VEHICLE: clearance complete and crosswalk empty
+    PED_CLEARANCE --> CROSSWALK_OCCUPIED: clearance complete and crosswalk occupied
+    VEHICLE_GREEN --> CROSSWALK_OCCUPIED: pedestrian detected on crosswalk
+    ALL_RED_TO_VEHICLE --> CROSSWALK_OCCUPIED: pedestrian detected on crosswalk
+    CROSSWALK_OCCUPIED --> ALL_RED_TO_VEHICLE: crosswalk clear
+    ALL_RED_TO_VEHICLE --> VEHICLE_GREEN: all-red buffer complete and crosswalk empty
     VEHICLE_GREEN --> SENSOR_FAULT: invalid sensor health
     VEHICLE_YELLOW --> SENSOR_FAULT: invalid sensor health
+    VEHICLE_FLASHING_YELLOW --> SENSOR_FAULT: invalid sensor health
     ALL_RED_TO_PED --> SENSOR_FAULT: invalid sensor health
     PED_WALK --> SENSOR_FAULT: invalid sensor health
     PED_CLEARANCE --> SENSOR_FAULT: invalid sensor health
+    CROSSWALK_OCCUPIED --> SENSOR_FAULT: invalid sensor health
     ALL_RED_TO_VEHICLE --> SENSOR_FAULT: invalid sensor health
-    SENSOR_FAULT --> ALL_RED_TO_VEHICLE: fresh valid snapshot
+    SENSOR_FAULT --> ALL_RED_TO_VEHICLE: fresh valid snapshot and crosswalk empty
+    SENSOR_FAULT --> CROSSWALK_OCCUPIED: fresh valid snapshot and crosswalk occupied
 ```
 
-`PED_CLEARANCE` is the top-level clearance phase. Flashing is a pedestrian-signal behavior (`FLASHING_DONT_WALK`), never a separate `FLASHING` phase.
+The pedestrian signal flashes `DONT_WALK` during `PED_CLEARANCE` and `CROSSWALK_OCCUPIED`.
 
 ## 🐍 Run the backend manually
 
@@ -138,6 +151,7 @@ Open the URL printed by Vite (normally `http://127.0.0.1:5173`). The Vite proxy 
 | `POST` | `/api/simulation/vehicles`    | `{"lane": 1, "count": 1}`                                  |
 | `POST` | `/api/simulation/pedestrians` | `{"zone": "waiting_left", "count": 1}`                     |
 | `POST` | `/api/simulation/sensor`      | `{"available": false}` or `{"available": true}`            |
+| `POST` | `/api/simulation/signals`     | `{"target": "pedestrian"}` or `{"target": "vehicle"}`       |
 | `POST` | `/api/simulation/reset`       | Reset controller, queues, people, and sensor               |
 
 The fixed-time simulation uses the same state and control endpoints under `/api/fixed-time`, for example `GET /api/fixed-time/state`.
@@ -160,7 +174,7 @@ All values live in `backend/app/config.py` as `TrafficConfig`.
 | `MAX_PED_WALK`                | 30 s    | Ends an occupied walk phase when vehicle demand exists; otherwise walk remains active until a car arrives |
 | `CROSSWALK_DISTANCE_M`        | 6 m     | Crossing distance used for clearance                                                                      |
 | `WALKING_SPEED_MPS`           | 1.0 m/s | Demonstration walking speed                                                                               |
-| `FLASH_INTERVAL`              | 0.5 s   | Pedestrian clearance flash cadence                                                                        |
+| `FLASH_INTERVAL`              | 0.5 s   | Vehicle and pedestrian flash cadence                                                                      |
 | `SENSOR_MAX_AGE`              | 2 s     | Maximum sensor snapshot age                                                                               |
 | `PEDESTRIAN_ENTRY_DELAY`      | 1.5 s   | Waiting-zone delay before a newly added pedestrian enters an active walk phase                            |
 

@@ -21,12 +21,13 @@
 .fault-banner span { color: #dfa4a1; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; padding-top: 20px; }
 .intersection-card, .control-panel, .telemetry-section, .configuration-section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.intersection-card { display: flex; flex-direction: column; }
 .scene-heading, .panel-heading, .telemetry-heading, .configuration-heading { min-height: 78px; padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 .live-pill { display: flex; align-items: center; gap: 8px; color: #b7c0c5; font: 500 11px 'DM Mono', monospace; }
 .live-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 10px #c8f25099; }
 .live-pill.fault i { background: var(--red); box-shadow: 0 0 10px #ff5c5599; }
 
-.intersection { position: relative; min-height: 510px; padding: 92px 0 68px; background: radial-gradient(circle at 76% 16%, #263037 0, transparent 26%), linear-gradient(135deg, #171d20, #0d1113); overflow: hidden; }
+.intersection { position: relative; flex: 1; min-height: 510px; padding: 92px 0 68px; background: radial-gradient(circle at 76% 16%, #263037 0, transparent 26%), linear-gradient(135deg, #171d20, #0d1113); overflow: hidden; }
 .intersection::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(#ffffff05 1px, transparent 1px), linear-gradient(90deg, #ffffff05 1px, transparent 1px); background-size: 28px 28px; }
 .intersection.frozen::after { content: 'SENSOR FAULT'; position: absolute; inset: 0; display: grid; place-items: center; color: #ff6a63; background: #120b0bcc; font: 500 clamp(30px, 5vw, 64px) 'DM Mono', monospace; letter-spacing: .16em; z-index: 20; }
 .intersection.frozen .signal-cluster { z-index: 21; }
@@ -73,7 +74,7 @@
 .control-label { display: block; margin-bottom: 11px; }
 .control-group button { position: relative; width: 100%; margin-top: 8px; padding: 12px 43px 12px 13px; display: grid; text-align: left; color: var(--ink); background: #1a2125; border: 1px solid #354047; border-radius: 5px; cursor: pointer; transition: background .15s, border .15s, transform .15s; }
 .control-group button:hover:not(:disabled) { background: #20292e; border-color: #5c6b73; transform: translateY(-1px); }
-.control-group button:disabled { opacity: .55; cursor: wait; }
+.control-group button:disabled { opacity: .55; cursor: not-allowed; }
 .control-group button span { color: #aab3b8; font-size: 11px; }
 .control-group button b { margin-top: 2px; font-size: 13px; }
 .control-group button > i { position: absolute; right: 13px; top: 50%; transform: translateY(-50%); color: var(--lime); font: normal 21px 'DM Mono', monospace; }
