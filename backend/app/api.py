@@ -1,6 +1,7 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from .config import FIXED_TIME_CONFIG
 from .simulation import SimulationService
 
 
@@ -24,6 +25,7 @@ app = FastAPI(
     description="Educational traffic-control simulation; not for real roads.",
 )
 simulation = SimulationService()
+fixed_time_simulation = SimulationService(config=FIXED_TIME_CONFIG)
 
 
 @app.get("/api/health")
@@ -31,30 +33,35 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/api/state")
-def get_state() -> dict[str, object]:
-    return simulation.state()
+def simulation_router(service: SimulationService) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/state")
+    def get_state() -> dict[str, object]:
+        return service.state()
+
+    @router.post("/simulation/vehicles")
+    def add_vehicles(request: VehicleRequest) -> dict[str, object]:
+        return service.add_vehicles(lane=request.lane, count=request.count)
+
+    @router.post("/simulation/pedestrians")
+    def add_pedestrians(request: PedestrianRequest) -> dict[str, object]:
+        try:
+            return service.add_pedestrians(zone=request.zone, count=request.count)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @router.post("/simulation/sensor")
+    def set_sensor(request: SensorRequest) -> dict[str, object]:
+        return service.set_sensor_available(available=request.available)
+
+    @router.post("/simulation/reset")
+    def reset_simulation() -> dict[str, object]:
+        return service.reset()
+
+    return router
 
 
-@app.post("/api/simulation/vehicles")
-def add_vehicles(request: VehicleRequest) -> dict[str, object]:
-    return simulation.add_vehicles(lane=request.lane, count=request.count)
-
-
-@app.post("/api/simulation/pedestrians")
-def add_pedestrians(request: PedestrianRequest) -> dict[str, object]:
-    try:
-        return simulation.add_pedestrians(zone=request.zone, count=request.count)
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-
-
-@app.post("/api/simulation/sensor")
-def set_sensor(request: SensorRequest) -> dict[str, object]:
-    return simulation.set_sensor_available(available=request.available)
-
-
-@app.post("/api/simulation/reset")
-def reset_simulation() -> dict[str, object]:
-    return simulation.reset()
+app.include_router(simulation_router(simulation), prefix="/api")
+app.include_router(simulation_router(fixed_time_simulation), prefix="/api/fixed-time")
 

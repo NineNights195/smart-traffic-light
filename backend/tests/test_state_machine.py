@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from app.config import TrafficConfig
+from app.config import FIXED_TIME_CONFIG, TrafficConfig
 from app.models import (
     ControllerState,
     PedestrianSignal,
@@ -355,3 +355,41 @@ def test_sensor_recovery_uses_all_red_buffer_before_green() -> None:
     assert recovered.vehicle_light is VehicleLight.RED
     assert still_buffering.phase is Phase.ALL_RED_TO_VEHICLE
     assert green.phase is Phase.VEHICLE_GREEN
+
+
+@pytest.mark.parametrize(("waiting", "lane_1"), [(0, 0), (10, 0), (10, 100)])
+def test_fixed_cycle_counts_down_each_phase_regardless_of_demand(
+    waiting: int,
+    lane_1: int,
+) -> None:
+    machine = StateMachine(now=0, config=FIXED_TIME_CONFIG)
+
+    for now, phase, remaining in [
+        (0, Phase.VEHICLE_GREEN, 45),
+        (44.5, Phase.VEHICLE_GREEN, 0.5),
+        (45, Phase.VEHICLE_YELLOW, 3),
+        (48, Phase.ALL_RED_TO_PED, 1),
+        (49, Phase.PED_WALK, 20),
+        (68.5, Phase.PED_WALK, 0.5),
+        (69, Phase.PED_CLEARANCE, 6),
+        (75, Phase.ALL_RED_TO_VEHICLE, 1),
+        (76, Phase.VEHICLE_GREEN, 45),
+    ]:
+        state = machine.update(
+            snapshot=snapshot(now=now, waiting=waiting, lane_1=lane_1),
+            now=now,
+        )
+        assert state.phase is phase
+        assert state.time_remaining == remaining
+
+
+def test_fixed_cycle_keeps_its_deadlines_across_missed_polls() -> None:
+    machine = StateMachine(now=0, config=FIXED_TIME_CONFIG)
+    now = 76 * 100 + 51.5
+
+    state = machine.update(snapshot=snapshot(now=now), now=now)
+
+    assert state.phase is Phase.PED_WALK
+    assert state.pedestrian_signal is PedestrianSignal.WALK
+    assert state.phase_elapsed == 2.5
+    assert state.time_remaining == 17.5

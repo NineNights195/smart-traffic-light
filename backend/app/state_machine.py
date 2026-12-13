@@ -10,6 +10,28 @@ from .models import (
 )
 
 
+TIMED_TRANSITIONS = {
+    Phase.VEHICLE_GREEN: (
+        Phase.VEHICLE_YELLOW, "Fixed vehicle-green interval completed",
+    ),
+    Phase.VEHICLE_YELLOW: (
+        Phase.ALL_RED_TO_PED, "Vehicle yellow interval completed",
+    ),
+    Phase.ALL_RED_TO_PED: (
+        Phase.PED_WALK, "All-red pedestrian buffer completed",
+    ),
+    Phase.PED_WALK: (
+        Phase.PED_CLEARANCE, "Fixed pedestrian walk interval completed",
+    ),
+    Phase.PED_CLEARANCE: (
+        Phase.ALL_RED_TO_VEHICLE, "Distance-based pedestrian clearance completed",
+    ),
+    Phase.ALL_RED_TO_VEHICLE: (
+        Phase.VEHICLE_GREEN, "All-red vehicle buffer completed",
+    ),
+}
+
+
 class StateMachine:
     """Pure traffic-control domain logic with an injected monotonic clock value."""
 
@@ -38,6 +60,8 @@ class StateMachine:
         self.transition_reason = "Simulation reset"
 
     def calculate_target_green(self, *, total_vehicle_queue: int) -> float:
+        if self.config.fixed_time:
+            return self.config.min_green
         requested = total_vehicle_queue * self.config.time_per_vehicle
         return min(self.config.max_green, max(self.config.min_green, requested))
 
@@ -68,7 +92,10 @@ class StateMachine:
             )
             return self.current_state(snapshot=snapshot, now=now)
 
-        if self.phase is Phase.VEHICLE_GREEN:
+        if self.config.fixed_time:
+            self._advance_fixed_cycle(snapshot=snapshot, now=now)
+
+        elif self.phase is Phase.VEHICLE_GREEN:
             elapsed = now - self.phase_started_at
             queue_clearance_target = min(
                 self.config.max_green,
@@ -101,25 +128,6 @@ class StateMachine:
                     )
             else:
                 self.person_detect_started_at = None
-
-        elif self.phase is Phase.VEHICLE_YELLOW:
-            if now - self.phase_started_at >= self.config.yellow_duration:
-                self._transition(
-                    to=Phase.ALL_RED_TO_PED,
-                    now=now,
-                    reason="Vehicle yellow interval completed",
-                )
-
-        elif self.phase is Phase.ALL_RED_TO_PED:
-            if (
-                now - self.phase_started_at
-                >= self.config.all_red_to_ped_duration
-            ):
-                self._transition(
-                    to=Phase.PED_WALK,
-                    now=now,
-                    reason="All-red pedestrian buffer completed",
-                )
 
         elif self.phase is Phase.PED_WALK:
             elapsed = now - self.phase_started_at
@@ -170,30 +178,25 @@ class StateMachine:
                 else:
                     self.no_person_started_at = None
 
-        elif self.phase is Phase.PED_CLEARANCE:
-            if (
-                now - self.phase_started_at
-                >= self.config.pedestrian_clearance_duration
-            ):
-                self._transition(
-                    to=Phase.ALL_RED_TO_VEHICLE,
-                    now=now,
-                    reason="Distance-based pedestrian clearance completed",
-                )
-
-        elif self.phase is Phase.ALL_RED_TO_VEHICLE:
-            if (
-                now - self.phase_started_at
-                >= self.config.all_red_to_vehicle_duration
-            ):
-                self._transition(
-                    to=Phase.VEHICLE_GREEN,
-                    now=now,
-                    reason="All-red vehicle buffer completed",
-                    snapshot=snapshot,
-                )
+        elif now - self.phase_started_at >= self._phase_durations()[self.phase]:
+            self._finish_timed_phase(snapshot=snapshot, now=now)
 
         return self.current_state(snapshot=snapshot, now=now)
+
+    def _advance_fixed_cycle(self, *, snapshot: SensorSnapshot, now: float) -> None:
+        durations = self._phase_durations()
+        cycle_duration = sum(durations.values())
+        while (phase_end := self.phase_started_at + durations[self.phase]) <= now:
+            # Anchor the next phase at the deadline so polling delays cannot
+            # extend the signal or accumulate across cycles.
+            self._finish_timed_phase(snapshot=snapshot, now=phase_end)
+            if self.phase is Phase.VEHICLE_GREEN:
+                complete_cycles = (now - self.phase_started_at) // cycle_duration
+                self.phase_started_at += complete_cycles * cycle_duration
+
+    def _finish_timed_phase(self, *, snapshot: SensorSnapshot, now: float) -> None:
+        next_phase, reason = TIMED_TRANSITIONS[self.phase]
+        self._transition(to=next_phase, now=now, reason=reason, snapshot=snapshot)
 
     def current_state(
         self,
@@ -274,8 +277,8 @@ class StateMachine:
             return VehicleLight.RED, PedestrianSignal.FLASHING_DONT_WALK
         return VehicleLight.RED, PedestrianSignal.DONT_WALK
 
-    def _time_remaining(self, *, elapsed: float) -> float | None:
-        durations = {
+    def _phase_durations(self) -> dict[Phase, float]:
+        return {
             Phase.VEHICLE_GREEN: self.target_green_duration,
             Phase.VEHICLE_YELLOW: self.config.yellow_duration,
             Phase.ALL_RED_TO_PED: self.config.all_red_to_ped_duration,
@@ -283,7 +286,9 @@ class StateMachine:
             Phase.PED_CLEARANCE: self.config.pedestrian_clearance_duration,
             Phase.ALL_RED_TO_VEHICLE: self.config.all_red_to_vehicle_duration,
         }
-        duration = durations.get(self.phase)
+
+    def _time_remaining(self, *, elapsed: float) -> float | None:
+        duration = self._phase_durations().get(self.phase)
         if duration is None:
             return None
         return max(0.0, duration - elapsed)

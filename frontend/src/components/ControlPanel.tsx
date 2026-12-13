@@ -56,7 +56,9 @@ export function ControlPanel({
   return (
     <aside className="control-panel">
       <SectionHeading className="panel-heading" eyebrow="Simulation input" title="Control desk">
-        <span className="timer">{formatSeconds(timeRemaining)}</span>
+        <span className="timer" role="timer" aria-label="Time remaining in current phase">
+          {formatSeconds(timeRemaining)}
+        </span>
       </SectionHeading>
 
       <ControlGroup label="Vehicle queues">

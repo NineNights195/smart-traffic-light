@@ -10,6 +10,11 @@
 .phase-block { margin-left: auto; padding-left: 28px; border-left: 1px solid var(--line); text-align: right; }
 .phase-block span { display: block; color: var(--muted); font: 10px 'DM Mono', monospace; text-transform: uppercase; letter-spacing: .12em; }
 .phase-block strong { display: block; margin-top: 6px; color: var(--lime); font: 500 14px 'DM Mono', monospace; }
+.simulation-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.simulation-nav a { padding: 7px 12px; color: var(--muted); border: 1px solid transparent; border-radius: 5px; font: 500 12px 'DM Mono', monospace; text-decoration: none; }
+.simulation-nav a:hover { color: var(--ink); background: var(--panel-soft); }
+.simulation-nav a[aria-current='page'] { color: var(--lime); background: var(--panel-soft); border-color: var(--line); }
+.simulation-nav a:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 
 .error-banner, .fault-banner { margin: 18px 0 0; padding: 13px 16px; border: 1px solid #9c3f3b; background: #321817; color: #ffaaa5; border-radius: 6px; }
 .fault-banner { display: flex; justify-content: space-between; gap: 20px; }

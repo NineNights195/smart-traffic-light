@@ -127,6 +127,12 @@ class SimulationService:
         if phase is not Phase.VEHICLE_GREEN:
             self.last_vehicle_release_at = now
             return
+        if self.config.fixed_time:
+            # A poll can skip over earlier phases. Only discharge vehicles
+            # using time from the current green interval.
+            self.last_vehicle_release_at = max(
+                self.last_vehicle_release_at, self.controller.phase_started_at
+            )
         intervals = int(
             (now - self.last_vehicle_release_at)
             / self.config.time_per_vehicle

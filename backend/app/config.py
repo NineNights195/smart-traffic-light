@@ -43,6 +43,7 @@ class TrafficConfig:
     sensor_fault_vehicle_light: str = "FLASHING_YELLOW"
     sensor_fault_pedestrian_signal: str = "OFF"
     freeze_movement_on_sensor_fault: bool = True
+    fixed_time: bool = False
 
     @property
     def pedestrian_clearance_duration(self) -> int:
@@ -52,3 +53,10 @@ class TrafficConfig:
 
 
 DEFAULT_CONFIG = TrafficConfig()
+FIXED_TIME_CONFIG = TrafficConfig(
+    min_green=45.0,
+    max_green=45.0,
+    min_ped_walk=20.0,
+    max_ped_walk=20.0,
+    fixed_time=True,
+)

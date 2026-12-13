@@ -53,6 +53,10 @@ The script automatically:
 
 Open `http://127.0.0.1:5173`, and press `Ctrl+C` in the terminal to stop both servers. Dependency installation is safe to run again, so the same command can be used after pulling dependency updates.
 
+Select **Fixed time** or open `http://127.0.0.1:5173/fixed-time` to use the same two-lane crossing on a repeating 76-second schedule. The control desk counts down each phase. Vehicle green lasts 45 seconds and pedestrian green lasts 20 seconds, regardless of traffic demand. The cycle also includes 3 seconds of vehicle yellow, a 1-second all-red buffer before walk, 6 seconds of pedestrian clearance, and a 1-second all-red buffer before vehicle green. Each mode has its own queues, sensor controls, and reset.
+
+Switching modes starts the selected simulation with a fresh vehicle-green countdown, a pedestrian stop signal, and an empty intersection.
+
 ## 🏗️ Architecture
 
 ```text
@@ -135,6 +139,8 @@ Open the URL printed by Vite (normally `http://127.0.0.1:5173`). The Vite proxy 
 | `POST` | `/api/simulation/pedestrians` | `{"zone": "waiting_left", "count": 1}`                     |
 | `POST` | `/api/simulation/sensor`      | `{"available": false}` or `{"available": true}`            |
 | `POST` | `/api/simulation/reset`       | Reset controller, queues, people, and sensor               |
+
+The fixed-time simulation uses the same state and control endpoints under `/api/fixed-time`, for example `GET /api/fixed-time/state`.
 
 ## ⚙️ Configuration
 
