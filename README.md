@@ -83,6 +83,19 @@ The `SensorAdapter` protocol keeps simulated sensor inputs separate from control
 
 ## 🔄 State transitions
 
+### Main signal cycle
+
+```mermaid
+flowchart LR
+    Green[Vehicle green] --> Yellow[Vehicle yellow] --> RedToWalk[All red before walk]
+    RedToWalk --> Walk[Pedestrian walk] --> Clearance[Pedestrian clearance]
+    Clearance --> RedToGreen[All red before green] --> Green
+```
+
+In adaptive mode, a confirmed pedestrian request starts the switch once the vehicle-green window ends. Vehicle green resumes after pedestrians clear the crosswalk and the final all-red buffer completes.
+
+### Detailed state transitions
+
 ```mermaid
 stateDiagram-v2
     [*] --> VEHICLE_GREEN
@@ -113,6 +126,31 @@ stateDiagram-v2
 ```
 
 The pedestrian signal flashes `DONT_WALK` during `PED_CLEARANCE` and `CROSSWALK_OCCUPIED`.
+
+<details>
+<summary>Earlier state diagram from September 21, 2026</summary>
+
+This snapshot from commit `ac21c79` shows the controller before manual switching and the dedicated `CROSSWALK_OCCUPIED` state were added.
+
+```mermaid
+stateDiagram-v2
+    [*] --> VEHICLE_GREEN
+    VEHICLE_GREEN --> VEHICLE_YELLOW: confirmed waiting-zone request and active green target elapsed
+    VEHICLE_YELLOW --> ALL_RED_TO_PED: YELLOW_DURATION
+    ALL_RED_TO_PED --> PED_WALK: all-red buffer complete
+    PED_WALK --> PED_CLEARANCE: confirmed clear zones after minimum walk or MAX_PED_WALK when vehicle demand exists
+    PED_CLEARANCE --> ALL_RED_TO_VEHICLE: distance-based clearance complete
+    ALL_RED_TO_VEHICLE --> VEHICLE_GREEN: all-red buffer complete
+    VEHICLE_GREEN --> SENSOR_FAULT: invalid sensor health
+    VEHICLE_YELLOW --> SENSOR_FAULT: invalid sensor health
+    ALL_RED_TO_PED --> SENSOR_FAULT: invalid sensor health
+    PED_WALK --> SENSOR_FAULT: invalid sensor health
+    PED_CLEARANCE --> SENSOR_FAULT: invalid sensor health
+    ALL_RED_TO_VEHICLE --> SENSOR_FAULT: invalid sensor health
+    SENSOR_FAULT --> ALL_RED_TO_VEHICLE: fresh valid snapshot
+```
+
+</details>
 
 ## 🐍 Run the backend manually
 
